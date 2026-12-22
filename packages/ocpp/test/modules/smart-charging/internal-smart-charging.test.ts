@@ -175,4 +175,35 @@ describe('InternalSmartCharging.calculateChargingProfile', () => {
   it('uses the next stored profile id when the station does not report MaxExternalConstraintsId', async () => {
     expect(await profileId()).toBe(1);
   });
+
+  it('rejects a departure time that has already passed instead of emitting a negative duration', async () => {
+    const request = aRequest({
+      evMaxCurrent: EV_MAX_CURRENT_A,
+      evMaxVoltage: EV_MAX_VOLTAGE_V,
+    });
+    // The EV reports a departure one minute in the past (stale/late NotifyEVChargingNeeds).
+    request.chargingNeeds.departureTime = new Date(Date.now() - 60_000).toISOString();
+
+    await expect(
+      smartCharging.calculateChargingProfile(request, aTransaction(), DEFAULT_TENANT_ID, STATION),
+    ).rejects.toThrow(/departure/i);
+  });
+
+  it('still builds the profile when the departure time is in the future', async () => {
+    const request = aRequest({
+      evMaxCurrent: EV_MAX_CURRENT_A,
+      evMaxVoltage: EV_MAX_VOLTAGE_V,
+    });
+    request.chargingNeeds.departureTime = new Date(Date.now() + 60 * 60_000).toISOString();
+
+    const profile = await smartCharging.calculateChargingProfile(
+      request,
+      aTransaction(),
+      DEFAULT_TENANT_ID,
+      STATION,
+    );
+
+    expect(profile.validTo).toBe(request.chargingNeeds.departureTime);
+    expect(profile.chargingSchedule[0].duration).toBeGreaterThan(0);
+  });
 });

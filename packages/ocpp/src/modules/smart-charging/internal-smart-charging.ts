@@ -136,6 +136,15 @@ export class InternalSmartCharging implements ISmartCharging {
       ? new Date(chargingNeeds.departureTime)
       : undefined;
     const currentTime = new Date();
+    if (departureTime && departureTime.getTime() <= currentTime.getTime()) {
+      // ChargingSchedule.duration is an unsignedInt and the CSMS rejects CSO profiles whose
+      // validTo is not in the future (K01.FR.05), so a departure that has already passed cannot
+      // produce a schedule. Rejecting here makes the NotifyEVChargingNeeds handler answer
+      // Rejected instead of emitting a negative-duration profile.
+      throw new Error(
+        `departureTime ${chargingNeeds.departureTime} has already passed; cannot build a charging profile for transaction ${transaction.transactionId}`,
+      );
+    }
     const duration = departureTime
       ? Math.floor((departureTime.getTime() - currentTime.getTime()) / 1000)
       : undefined;
