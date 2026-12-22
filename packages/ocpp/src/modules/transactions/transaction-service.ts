@@ -171,7 +171,11 @@ export class TransactionService {
         authorization.concurrentTransaction !== true &&
         transactionEvent.eventType === OCPP2_0_1.TransactionEventEnumType.Started
       ) {
-        const hasConcurrent = await this._hasConcurrentTransactions(tenantId, authorization.id!);
+        const hasConcurrent = await this._hasConcurrentTransactions(
+          tenantId,
+          authorization.id!,
+          transactionEvent.transactionInfo?.transactionId,
+        );
         if (hasConcurrent) {
           decision.reason = AuthorizationAttemptReasonEnum.ConcurrentTx;
           response.idTokenInfo = {
@@ -261,7 +265,11 @@ export class TransactionService {
         authorization.concurrentTransaction !== true &&
         transactionEvent.eventType === OCPP2_1.TransactionEventEnumType.Started
       ) {
-        const hasConcurrent = await this._hasConcurrentTransactions(tenantId, authorization.id!);
+        const hasConcurrent = await this._hasConcurrentTransactions(
+          tenantId,
+          authorization.id!,
+          transactionEvent.transactionInfo?.transactionId,
+        );
         if (hasConcurrent) {
           decision.reason = AuthorizationAttemptReasonEnum.ConcurrentTx;
           response.idTokenInfo = {
@@ -583,6 +591,7 @@ export class TransactionService {
   private async _hasConcurrentTransactions(
     tenantId: number,
     authorizationId: number,
+    transactionId?: string,
   ): Promise<boolean> {
     const activeTransactions =
       await this._transactionRepository.readAllActiveTransactionsByAuthorizationId(
@@ -590,7 +599,15 @@ export class TransactionService {
         authorizationId,
       );
 
-    return activeTransactions.length > 0;
+    // A Started event that resumes a transaction after a power loss (E17) or retransmits one
+    // the CSMS missed carries the transactionId of the row that is still active. That row is
+    // the transaction itself, not a concurrent one — the same exclusion the evse deactivation
+    // path applies via deactivateActiveTransactionsByStationIdAndEvseId.
+    const concurrentTransactions = transactionId
+      ? activeTransactions.filter((tx) => tx.transactionId !== transactionId)
+      : activeTransactions;
+
+    return concurrentTransactions.length > 0;
   }
 
   private _mapAuthorizationDtoToIdTokenInfo(

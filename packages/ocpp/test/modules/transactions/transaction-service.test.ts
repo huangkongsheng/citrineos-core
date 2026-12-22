@@ -258,6 +258,38 @@ describe('TransactionService', () => {
     expect(response.idTokenInfo?.status).toBe(OCPP2_0_1.AuthorizationStatusEnumType.Accepted);
   });
 
+  it('should not return ConcurrentTx status when the only active transaction is the one being resumed', async () => {
+    const authorization = anAuthorization((auth) => {
+      auth.concurrentTransaction = false;
+      auth.status = AuthorizationStatusEnum.Accepted;
+    });
+    authorizationRepository.readAllByQuerystring.mockResolvedValue([authorization]);
+    // E17 transaction resumption and a retransmitted Started event carry the transactionId of
+    // the row that is still active in the CSMS database — that row is the transaction itself,
+    // not a concurrent one.
+    transactionRepositoryMock.readAllActiveTransactionsByAuthorizationId.mockResolvedValue([
+      aTransaction((tx) => {
+        tx.transactionId = 'tx-resumed';
+      }),
+    ]);
+    authorizer.authorize.mockResolvedValue(AuthorizationStatusEnum.Accepted);
+    realTimeAuthorizer.authorize.mockResolvedValue(AuthorizationStatusEnum.Accepted);
+
+    const transactionEventRequest = aTransactionEventRequest((item) => {
+      item.idToken = anIdToken();
+      item.eventType = OCPP2_0_1.TransactionEventEnumType.Started;
+      item.transactionInfo.transactionId = 'tx-resumed';
+    });
+    const messageContext = aMessageContext();
+    const response = await transactionService.authorizeOcpp201IdToken(
+      DEFAULT_TENANT_ID,
+      transactionEventRequest,
+      messageContext,
+    );
+
+    expect(response.idTokenInfo?.status).toBe(OCPP2_0_1.AuthorizationStatusEnumType.Accepted);
+  });
+
   it('should apply authorizers when status is Accepted and transaction is started', async () => {
     const authorization = anAuthorization((auth) => {
       auth.status = AuthorizationStatusEnum.Accepted;
